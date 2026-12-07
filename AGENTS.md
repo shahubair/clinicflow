@@ -41,7 +41,9 @@ Keep frontend and backend responsibilities separate. Follow the existing package
 - A clinic can accept both appointments and walk-ins.
 - Each doctor has an independent queue. Queue ordering and token allocation must respect the selected doctor and clinic.
 - Queue tokens are sequential within the applicable doctor-specific queue; concurrent arrivals must not receive conflicting or skipped tokens because of a race.
+- Appointment check-in must be idempotent under concurrency. In one Prisma transaction, conditionally transition an eligible appointment to `CHECKED_IN` and create its initial queue entry and `CREATED` event only when that transition succeeds. A repeated or racing request must return the existing queue lineage or a conflict, never create a duplicate initial check-in. Keep multiple appointment-linked queue entries available for valid doctor transfers.
 - Patients may choose a preferred doctor. Preserve that choice through the appointment or queue workflow unless the user changes it or an explicitly designed workflow requires otherwise.
+- A doctor transfer must preserve the original queue entry and appointment, mark the original entry as transferred, and link a replacement entry for the same clinic and patient. Keep transfer history auditable.
 - Only authorized clinic staff may adjust queue priority. Every priority change must be auditable; do not silently bypass or erase its audit history.
 - Queue-status access for patients must reveal only the minimum information needed for their own status and must not expose another patient's information.
 - Enforce clinic-level data isolation across reads, writes, queue operations, and real-time events. Never rely on a client-supplied clinic identifier as proof of access; derive and verify tenant scope on the server.

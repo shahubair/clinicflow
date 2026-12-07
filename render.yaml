@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: clinicflow-api
+    runtime: node
+    plan: starter
+    rootDir: server
+    buildCommand: npm ci --include=dev && npm run build && npm ci --omit=dev --omit=optional
+    startCommand: npm start
+    healthCheckPath: /health/ready
+    numInstances: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_CA_CERT
+        value: /etc/secrets/supabase-prod-ca.crt
+      - key: JWT_SECRET
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: AUTH_LOGIN_WINDOW_MS
+        value: "900000"
+      - key: AUTH_LOGIN_LIMIT
+        value: "30"
+      - key: AUTH_REGISTER_WINDOW_MS
+        value: "3600000"
+      - key: AUTH_REGISTER_LIMIT
+        value: "5"

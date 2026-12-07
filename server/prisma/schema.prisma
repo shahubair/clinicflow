@@ -1,0 +1,188 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CLINIC_STAFF
+  DOCTOR
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum QueueStatus {
+  WAITING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  TRANSFERRED
+}
+
+enum QueuePriority {
+  NORMAL
+  FOLLOW_UP
+  PRIORITY
+}
+
+enum QueueEventType {
+  CREATED
+  STATUS_CHANGED
+  PRIORITY_CHANGED
+  TRANSFERRED
+}
+
+model Clinic {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String
+  address      String?
+  phone        String?
+  timezone     String        @default("Asia/Kolkata")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  users        User[]
+  doctors      Doctor[]
+  patients     Patient[]
+  appointments Appointment[]
+  queueEntries QueueEntry[]
+  queueEvents  QueueEvent[]
+}
+
+model User {
+  id           String       @id @default(uuid()) @db.Uuid
+  clinicId     String       @db.Uuid
+  name         String
+  email        String
+  passwordHash String
+  role         UserRole
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  clinic       Clinic       @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  doctor       Doctor?
+  queueEvents  QueueEvent[] @relation("QueueEventActor")
+
+  @@unique([id, clinicId])
+  @@unique([clinicId, email])
+}
+
+model Doctor {
+  id                          String        @id @default(uuid()) @db.Uuid
+  clinicId                    String        @db.Uuid
+  userId                      String        @db.Uuid
+  specialization              String?
+  consultationDurationMinutes Int           @default(15)
+  isActive                    Boolean       @default(true)
+  createdAt                   DateTime      @default(now())
+  updatedAt                   DateTime      @updatedAt
+  clinic                      Clinic        @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  user                        User          @relation(fields: [userId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  preferredBy                 Patient[]     @relation("PatientPreferredDoctor")
+  appointments                Appointment[]
+  queueEntries                QueueEntry[]
+
+  @@unique([id, clinicId])
+  @@unique([userId, clinicId])
+  @@index([clinicId, isActive])
+}
+
+model Patient {
+  id                String        @id @default(uuid()) @db.Uuid
+  clinicId          String        @db.Uuid
+  preferredDoctorId String?       @db.Uuid
+  fullName          String
+  phoneNumber       String
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  clinic            Clinic        @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  preferredDoctor   Doctor?       @relation("PatientPreferredDoctor", fields: [preferredDoctorId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  appointments      Appointment[]
+  queueEntries      QueueEntry[]
+
+  @@unique([id, clinicId])
+  @@index([clinicId, phoneNumber])
+  @@index([clinicId, preferredDoctorId])
+}
+
+model Appointment {
+  id           String            @id @default(uuid()) @db.Uuid
+  clinicId     String            @db.Uuid
+  doctorId     String            @db.Uuid
+  patientId    String            @db.Uuid
+  scheduledAt  DateTime
+  status       AppointmentStatus @default(SCHEDULED)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  clinic       Clinic            @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  doctor       Doctor            @relation(fields: [doctorId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  patient      Patient           @relation(fields: [patientId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  queueEntries QueueEntry[]
+
+  @@unique([id, clinicId, patientId])
+  @@index([clinicId, doctorId, scheduledAt])
+  @@index([clinicId, patientId, scheduledAt])
+}
+
+model QueueEntry {
+  id                 String        @id @default(uuid()) @db.Uuid
+  clinicId           String        @db.Uuid
+  doctorId           String        @db.Uuid
+  patientId          String        @db.Uuid
+  appointmentId      String?       @db.Uuid
+  queueDate          DateTime      @db.Date
+  tokenNumber        Int
+  status             QueueStatus   @default(WAITING)
+  priority           QueuePriority @default(NORMAL)
+  replacementEntryId String?       @db.Uuid
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  clinic             Clinic        @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  doctor             Doctor        @relation(fields: [doctorId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  patient            Patient       @relation(fields: [patientId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  appointment        Appointment?  @relation(fields: [appointmentId, clinicId, patientId], references: [id, clinicId, patientId], onDelete: Restrict)
+  replacementEntry   QueueEntry?   @relation("QueueEntryTransfer", fields: [replacementEntryId, clinicId, patientId], references: [id, clinicId, patientId], onDelete: Restrict)
+  transferredFrom    QueueEntry?   @relation("QueueEntryTransfer")
+  transferEvents     QueueEvent[]  @relation("QueueEventReplacement")
+  events             QueueEvent[]
+
+  @@unique([id, clinicId, patientId])
+  @@unique([replacementEntryId, clinicId, patientId])
+  @@unique([clinicId, doctorId, queueDate, tokenNumber])
+  @@index([clinicId, doctorId, queueDate, status, priority, tokenNumber])
+  @@index([clinicId, patientId, queueDate])
+  @@index([clinicId, appointmentId])
+}
+
+model QueueEvent {
+  id                 String         @id @default(uuid()) @db.Uuid
+  clinicId           String         @db.Uuid
+  patientId          String         @db.Uuid
+  queueEntryId       String         @db.Uuid
+  actorUserId        String?        @db.Uuid
+  eventType          QueueEventType
+  fromStatus         QueueStatus?
+  toStatus           QueueStatus?
+  fromPriority       QueuePriority?
+  toPriority         QueuePriority?
+  replacementEntryId String?        @db.Uuid
+  occurredAt         DateTime       @default(now())
+  clinic             Clinic         @relation(fields: [clinicId], references: [id], onDelete: Restrict)
+  queueEntry         QueueEntry     @relation(fields: [queueEntryId, clinicId, patientId], references: [id, clinicId, patientId], onDelete: Restrict)
+  actor              User?          @relation("QueueEventActor", fields: [actorUserId, clinicId], references: [id, clinicId], onDelete: Restrict)
+  replacementEntry   QueueEntry?    @relation("QueueEventReplacement", fields: [replacementEntryId, clinicId, patientId], references: [id, clinicId, patientId], onDelete: Restrict)
+
+  @@index([clinicId, queueEntryId, occurredAt])
+  @@index([clinicId, actorUserId, occurredAt])
+}
